@@ -9,3 +9,13 @@
 .cxx
 local.properties
 app/build/
+
+# Signing keys & local signing credentials (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties

@@ -148,14 +148,18 @@ class BsCalendarEngineTest {
         assertEquals(2, shuddha2083.shuddhaLunarMonth)
         assertFalse("2083-03-06 must be Shuddha Jestha", shuddha2083.isAdhikMaas)
 
-        // BS 2085-2086 Adhik Chaitra (2085-12-03..2086-01-01) vs Shuddha Chaitra (2086-01-05)
+        // BS 2085-2086 Adhik Chaitra ends on 2085-12-31 (2029-04-13 Aunsi); Shuddha Chaitra starts on 2086-01-01 (2029-04-14)
         val adhik2085 = TithiCalculator.calculateTithi(BsDate(2085, 12, 15))
         assertEquals(12, adhik2085.shuddhaLunarMonth)
         assertTrue("2085-12-15 must be Adhik Chaitra", adhik2085.isAdhikMaas)
 
-        val adhik2086End = TithiCalculator.calculateTithi(BsDate(2086, 1, 1))
-        assertEquals(12, adhik2086End.shuddhaLunarMonth)
-        assertTrue("2086-01-01 must still be Adhik Chaitra", adhik2086End.isAdhikMaas)
+        val adhik2085End = TithiCalculator.calculateTithi(BsDate(2085, 12, 31))
+        assertEquals(12, adhik2085End.shuddhaLunarMonth)
+        assertTrue("2085-12-31 (2029-04-13) must be the final day of Adhik Chaitra", adhik2085End.isAdhikMaas)
+
+        val shuddha2086Start = TithiCalculator.calculateTithi(BsDate(2086, 1, 1))
+        assertEquals(12, shuddha2086Start.shuddhaLunarMonth)
+        assertFalse("2086-01-01 (2029-04-14) must be Shuddha Chaitra", shuddha2086Start.isAdhikMaas)
 
         val shuddha2086 = TithiCalculator.calculateTithi(BsDate(2086, 1, 5))
         assertEquals(12, shuddha2086.shuddhaLunarMonth)
@@ -164,7 +168,7 @@ class BsCalendarEngineTest {
 
     @Test
     fun boundaryYears1970And2100_noFalseAdhikMaas() {
-        for (d in listOf(BsDate(1970, 1, 1), BsDate(1970, 1, 15), BsDate(2100, 12, 30))) {
+        for (d in listOf(BsDate(1970, 1, 1), BsDate(1970, 1, 15), BsDate(2100, 12, 31))) {
             val t = TithiCalculator.calculateTithi(d)
             assertFalse("$d must not be flagged as Adhik Maas", t.isAdhikMaas)
         }
@@ -220,16 +224,37 @@ class BsCalendarEngineTest {
         assertTrue(namesAt(2083, 8, 4).any { "Haribodhini" in it })
         assertTrue(namesAt(2083, 8, 28).any { "Vivaha Panchami" in it })
 
-        // Verify Mangsir 2083 3-Ghati Patro Tithis (no false duplicate Navami; Haribodhini Ekadashi on Mangsir 4)
+        // Verify true Udaya (exact sunrise) Tithis in BS 2083 against Hamro Patro / Nepal Panchanga:
+        // Baisakh 22 (May 5, 2026): Krishna Tritiya active at sunrise (ends ~05:41 AM)
+        assertEquals(18, TithiCalculator.calculateTithi(BsDate(2083, 1, 22)).number)
+        // Kartik 10 (Oct 27, 2026): Krishna Pratipada active at sunrise (ends ~07:19 AM), Dwitiya Kshaya
+        val kar10 = TithiCalculator.calculateTithi(BsDate(2083, 7, 10))
+        assertEquals(16, kar10.number)
+        assertEquals(17, kar10.kshayaTithiNumber)
+        // Mangsir 1..8, 2083 (Nov 17..24, 2026): exact Udaya Tithis
         assertEquals(8, TithiCalculator.calculateTithi(BsDate(2083, 8, 1)).number)
         assertEquals(9, TithiCalculator.calculateTithi(BsDate(2083, 8, 2)).number)
-        assertEquals(10, TithiCalculator.calculateTithi(BsDate(2083, 8, 3)).number)
-        assertEquals(11, TithiCalculator.calculateTithi(BsDate(2083, 8, 4)).number)
-        assertEquals(12, TithiCalculator.calculateTithi(BsDate(2083, 8, 5)).number)
+        assertEquals(9, TithiCalculator.calculateTithi(BsDate(2083, 8, 3)).number)
+        assertEquals(10, TithiCalculator.calculateTithi(BsDate(2083, 8, 4)).number)
+        val man5 = TithiCalculator.calculateTithi(BsDate(2083, 8, 5))
+        assertEquals(11, man5.number)
+        assertEquals(12, man5.kshayaTithiNumber)
         assertEquals(15, TithiCalculator.calculateTithi(BsDate(2083, 8, 8)).number)
-        // Mangsir 23 & 24, 2083: genuine Pratipada Vriddhi (ends ~09:02 AM, > 3 Ghatis past sunrise)
+        // Mangsir 12 (Nov 28, 2026): Krishna Chaturthi active at sunrise (ends ~06:57 AM), Panchami Kshaya
+        val man12 = TithiCalculator.calculateTithi(BsDate(2083, 8, 12))
+        assertEquals(19, man12.number)
+        assertEquals(20, man12.kshayaTithiNumber)
+        // Mangsir 23 & 24, 2083: Pratipada Vriddhi
         assertEquals(1, TithiCalculator.calculateTithi(BsDate(2083, 8, 23)).number)
         assertEquals(1, TithiCalculator.calculateTithi(BsDate(2083, 8, 24)).number)
+        // Poush 9 (Dec 24, 2026 - Yomari Punhi / Dhanya Purnima): Shukla Purnima at sunrise & Thinla Thwa
+        val pou9Ad = LocalDate.of(2026, 12, 24)
+        val pou9 = TithiCalculator.calculateTithi(BsDate(2083, 9, 9), pou9Ad)
+        assertEquals(15, pou9.number)
+        assertNull("Poush 8 must not steal Purnima as a fake Kshaya", TithiCalculator.calculateTithi(BsDate(2083, 9, 8)).kshayaTithiNumber)
+        assertEquals("Thwa", TithiCalculator.calculateDailyPanchanga(pou9Ad, pou9).nepalSambatPakshaEn)
+        // Magh 5 (Jan 19, 2027): Shukla Ekadashi at sunrise
+        assertEquals(11, TithiCalculator.calculateTithi(BsDate(2083, 10, 5)).number)
 
         // Verify exact Tithi start/end time span for Mangsir 4, 2083 (Nov 20, 2026 Ekadashi: ~07:33 -> Nov 21 ~06:48)
         val man4Ad = LocalDate.of(2026, 11, 20)
@@ -404,5 +429,36 @@ class BsCalendarEngineTest {
         assertEquals(1147, p23.nepalSambatYear)
         assertEquals("Thinla", p23.nepalSambatMonthEn)
         assertEquals("Thwa", p23.nepalSambatPakshaEn)
+
+        // diffBsDates edge case: borrowing across a 29-day month when start day is 32
+        val borrowDiff = BsDateConverter.diffBsDates(BsDate(2083, 3, 32), BsDate(2083, 9, 1))
+        assertEquals(0, borrowDiff.years)
+        assertEquals(4, borrowDiff.months)
+        assertEquals(28, borrowDiff.days)
+        assertTrue("totalDays must match exact AD span", borrowDiff.totalDays > 150L)
+    }
+
+    @Test
+    fun bs2085To2100_leapCycleAndBaisakh1Dates_areAstronomicallyAligned() {
+        assertEquals(366, BsCalendarData.getDaysInYear(2085))
+        assertEquals(LocalDate.of(2028, 4, 13), BsDateConverter.bsToAd(2085, 1, 1))
+        assertEquals(LocalDate.of(2029, 4, 14), BsDateConverter.bsToAd(2086, 1, 1))
+        assertEquals(LocalDate.of(2030, 4, 14), BsDateConverter.bsToAd(2087, 1, 1))
+        assertEquals(LocalDate.of(2031, 4, 14), BsDateConverter.bsToAd(2088, 1, 1))
+        assertEquals(LocalDate.of(2032, 4, 13), BsDateConverter.bsToAd(2089, 1, 1))
+        assertEquals(366, BsCalendarData.getDaysInYear(2089))
+        assertEquals(LocalDate.of(2033, 4, 14), BsDateConverter.bsToAd(2090, 1, 1))
+        assertEquals(LocalDate.of(2036, 4, 13), BsDateConverter.bsToAd(2093, 1, 1))
+        assertEquals(366, BsCalendarData.getDaysInYear(2093))
+        assertEquals(LocalDate.of(2040, 4, 14), BsDateConverter.bsToAd(2097, 1, 1))
+        assertEquals(LocalDate.of(2043, 4, 14), BsDateConverter.bsToAd(2100, 1, 1))
+
+        for (y in BsCalendarData.MIN_YEAR..BsCalendarData.MAX_YEAR) {
+            val total = BsCalendarData.getDaysInYear(y)
+            assertTrue("BS $y total days $total must be 365 or 366", total in 365..366)
+            val b1 = BsDateConverter.bsToAd(y, 1, 1)
+            assertEquals("BS $y Baisakh 1 must be in April", 4, b1.monthValue)
+            assertTrue("BS $y Baisakh 1 ($b1) must fall on April 13 or 14", b1.dayOfMonth in 13..14)
+        }
     }
 }

@@ -101,7 +101,7 @@ fun DateConverterScreen(
     }
 
     fun updateFromAd(year: Int, month: Int, day: Int) {
-        val safeY = year.coerceIn(1914, 2043)
+        val safeY = year.coerceIn(1913, 2044)
         val safeM = month.coerceIn(1, 12)
         val maxD = YearMonth.of(safeY, safeM).lengthOfMonth()
         val candidateAd = LocalDate.of(safeY, safeM, day.coerceIn(1, maxD))

@@ -127,7 +127,7 @@ object TithiCalculator {
         val srMin = (sr * 60.0).roundToInt().coerceIn(0, 1439)
         val ssMin = (ss * 60.0).roundToInt().coerceIn(0, 1439)
 
-        val (sunAppLong, moonAppLong, sunSidereal) = sunMoonSiderealAtNst(adDate, sr + PATRO_TRIGATI_HOURS)
+        val (sunAppLong, moonAppLong, sunSidereal) = sunMoonSiderealAtNst(adDate, sr)
         val ayanamsa = normalizeDegrees(sunAppLong - sunSidereal)
         val moonSidereal = normalizeDegrees(moonAppLong - ayanamsa)
         val nakIdx = (floor(moonSidereal / (360.0 / 27.0)).toInt()).coerceIn(0, 26)
@@ -411,11 +411,9 @@ object TithiCalculator {
         return result
     }
 
-    private const val PATRO_TRIGATI_HOURS = 1.2 // 3 Ghatis (72 min) post-sunrise threshold per Dharmasindhu / Nepali Patro
-
     private fun exactNewMoonRashi(aunsiAd: LocalDate): Int {
-        var lo = kathmanduSunriseSunsetNst(aunsiAd).first + PATRO_TRIGATI_HOURS
-        var hi = 24.0 + kathmanduSunriseSunsetNst(aunsiAd.plusDays(1)).first + PATRO_TRIGATI_HOURS
+        var lo = kathmanduSunriseSunsetNst(aunsiAd).first
+        var hi = 24.0 + kathmanduSunriseSunsetNst(aunsiAd.plusDays(1)).first
         for (i in 0 until 22) {
             val mid = 0.5 * (lo + hi)
             val (sunLong, moonLong, _) = sunMoonSiderealAtNst(aunsiAd, mid)
@@ -431,15 +429,15 @@ object TithiCalculator {
     }
 
     /**
-     * Effective Patro Tithi for the solar day in Kathmandu, applying the traditional
-     * 3-Ghati (72 min) Tri-Ghati sunrise prevalence rule so brief dawn Tithis expiring
-     * within ~1 hour of sunrise do not shift the day's Tithi or create false Vriddhis.
+     * Astronomical Udaya Tithi (Suryodaya Tithi) active at exact Kathmandu sunrise (UTC+05:45),
+     * matching standard Nepal Panchanga sunrise-prevalence convention without shifting brief
+     * morning Tithis into false Kshayas on the previous day.
      */
     fun rawTithiAtSunrise(adDate: LocalDate): Int {
         val epochDay = adDate.toEpochDay()
         RAW_SUNRISE_CACHE[epochDay]?.let { return it }
         val (sunriseNst, _) = kathmanduSunriseSunsetNst(adDate)
-        val t = rawTithiAtNstHour(adDate, sunriseNst + PATRO_TRIGATI_HOURS)
+        val t = rawTithiAtNstHour(adDate, sunriseNst)
         RAW_SUNRISE_CACHE[epochDay] = t
         return t
     }
@@ -460,7 +458,7 @@ object TithiCalculator {
 
         val target = tithiNumber.coerceIn(1, 30)
         val (sunriseNst, _) = kathmanduSunriseSunsetNst(adDate)
-        var anchorH = sunriseNst + PATRO_TRIGATI_HOURS
+        var anchorH = sunriseNst
         if (rawTithiAtNstHour(adDate, anchorH) != target) {
             var found = false
             for (step in 0..24) {

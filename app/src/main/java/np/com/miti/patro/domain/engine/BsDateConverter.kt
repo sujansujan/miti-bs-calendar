@@ -133,18 +133,24 @@ object BsDateConverter {
         var months = to.month - from.month
         var days = to.day - from.day
 
-        if (days < 0) {
+        var borrowYear = to.year
+        var borrowMonth = to.month
+        while (days < 0) {
             months -= 1
-            val prevMonthYear = if (to.month == 1) to.year - 1 else to.year
-            val prevMonth = if (to.month == 1) 12 else to.month - 1
-            val prevMonthLen = if (prevMonthYear in BsCalendarData.MIN_YEAR..BsCalendarData.MAX_YEAR) {
-                BsCalendarData.getDaysInMonth(prevMonthYear, prevMonth)
+            if (borrowMonth == 1) {
+                borrowYear -= 1
+                borrowMonth = 12
+            } else {
+                borrowMonth -= 1
+            }
+            val prevMonthLen = if (borrowYear in BsCalendarData.MIN_YEAR..BsCalendarData.MAX_YEAR) {
+                BsCalendarData.getDaysInMonth(borrowYear, borrowMonth)
             } else {
                 30
             }
             days += prevMonthLen
         }
-        if (months < 0) {
+        while (months < 0) {
             years -= 1
             months += 12
         }

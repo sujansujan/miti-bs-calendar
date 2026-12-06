@@ -34,8 +34,55 @@ jobs:
       - name: Run Unit Tests (BS Engine, Lunar Tithi & Festival Accuracy)
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build Debug & Release APKs
+      - name: Prepare Permanent Release Keystore
+        id: signing
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/miti-release.p12"
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::error::Missing SIGNING_KEYSTORE_BASE64 secret for tagged release."
+              exit 1
+            fi
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Debug & Permanently Signed Release APKs
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          RELEASE_SIGNING_REQUIRED: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
         run: gradle assembleDebug assembleRelease --stacktrace
+
+      - name: Verify Permanent Release Signature
+        if: steps.signing.outputs.has_signing == 'true'
+        run: |
+          APKSIGNER="$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")"
+          echo "$CERT_OUT"
+          if echo "$CERT_OUT" | grep -q "Android Debug"; then
+            echo "::error::Release APK was signed with Android Debug key!"
+            exit 1
+          fi
+
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/miti-release.p12"
+
+      - name: Prepare Named Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/miti-bs-calendar-${GITHUB_REF_NAME}.apk"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -54,6 +101,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+            release-assets/miti-bs-calendar-*.apk
           generate_release_notes: true
