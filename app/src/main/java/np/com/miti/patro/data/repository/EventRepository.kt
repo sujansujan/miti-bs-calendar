@@ -59,6 +59,7 @@ class EventRepository(private val eventDao: EventDao) {
         val map = mutableMapOf<Int, MutableList<ResolvedEventInstance>>()
 
         for (event in allEvents) {
+            val recurrence = event.effectiveRecurrence
             if (bsYear >= event.startBsYear) {
                 val occurrences = BsDateConverter.resolveEventOccurrencesInBsYear(
                     event = event,
@@ -68,11 +69,16 @@ class EventRepository(private val eventDao: EventDao) {
                 for (occurrence in occurrences) {
                     if (occurrence.targetDate.year == bsYear && occurrence.targetDate.month == bsMonth) {
                         val adDate = BsDateConverter.bsToAd(occurrence.targetDate)
+                        val yearsElapsed = if (recurrence.isMonthlyOrFaster || !recurrence.isRepeating) {
+                            0
+                        } else {
+                            (bsYear - event.startBsYear).coerceAtLeast(0)
+                        }
                         val instance = ResolvedEventInstance(
                             event = event,
                             resolvedBsDate = occurrence.targetDate,
                             resolvedAdDate = adDate,
-                            yearsElapsed = (bsYear - event.startBsYear).coerceAtLeast(0),
+                            yearsElapsed = yearsElapsed,
                             wasAdjustedForMissingDay = occurrence.wasAdjusted,
                             adjustmentNote = occurrence.adjustmentNote
                         )
@@ -81,23 +87,31 @@ class EventRepository(private val eventDao: EventDao) {
                 }
             }
 
-            if (bsMonth == 1 && event.isRepeating && !event.isShraddha && strategy == MissingDayStrategy.ROLL_TO_NEXT_MONTH && bsYear - 1 >= event.startBsYear) {
-                val prevOccurrence = BsDateConverter.resolveEventOccurrence(
+            if (bsMonth == 1 &&
+                (recurrence == np.com.miti.patro.domain.model.EventRecurrence.YEARLY_BS ||
+                    recurrence == np.com.miti.patro.domain.model.EventRecurrence.MONTHLY_BS) &&
+                strategy == MissingDayStrategy.ROLL_TO_NEXT_MONTH &&
+                bsYear - 1 >= event.startBsYear
+            ) {
+                val prevOccurrences = BsDateConverter.resolveEventOccurrencesInBsYear(
                     event = event,
                     targetBsYear = bsYear - 1,
                     strategy = strategy
                 )
-                if (prevOccurrence != null && prevOccurrence.targetDate.year == bsYear && prevOccurrence.targetDate.month == 1) {
-                    val adDate = BsDateConverter.bsToAd(prevOccurrence.targetDate)
-                    val instance = ResolvedEventInstance(
-                        event = event,
-                        resolvedBsDate = prevOccurrence.targetDate,
-                        resolvedAdDate = adDate,
-                        yearsElapsed = ((bsYear - 1) - event.startBsYear).coerceAtLeast(0),
-                        wasAdjustedForMissingDay = prevOccurrence.wasAdjusted,
-                        adjustmentNote = prevOccurrence.adjustmentNote
-                    )
-                    map.getOrPut(prevOccurrence.targetDate.day) { mutableListOf() }.add(instance)
+                for (prevOccurrence in prevOccurrences) {
+                    if (prevOccurrence.targetDate.year == bsYear && prevOccurrence.targetDate.month == 1) {
+                        val adDate = BsDateConverter.bsToAd(prevOccurrence.targetDate)
+                        val yearsElapsed = if (recurrence.isMonthlyOrFaster) 0 else ((bsYear - 1) - event.startBsYear).coerceAtLeast(0)
+                        val instance = ResolvedEventInstance(
+                            event = event,
+                            resolvedBsDate = prevOccurrence.targetDate,
+                            resolvedAdDate = adDate,
+                            yearsElapsed = yearsElapsed,
+                            wasAdjustedForMissingDay = prevOccurrence.wasAdjusted,
+                            adjustmentNote = prevOccurrence.adjustmentNote
+                        )
+                        map.getOrPut(prevOccurrence.targetDate.day) { mutableListOf() }.add(instance)
+                    }
                 }
             }
         }

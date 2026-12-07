@@ -51,6 +51,7 @@ import np.com.miti.patro.domain.engine.NepaliFestivals
 import np.com.miti.patro.domain.engine.TithiCalculator
 import np.com.miti.patro.domain.model.BsCalendarDay
 import np.com.miti.patro.domain.model.BsDate
+import np.com.miti.patro.domain.model.EventRecurrence
 import np.com.miti.patro.domain.model.MissingDayStrategy
 import np.com.miti.patro.ui.components.AsciiGearIcon
 import np.com.miti.patro.ui.components.AsciiHorizontalRule
@@ -993,20 +994,45 @@ private fun MinimalTodayStrip(
             events.forEach { instance ->
                 val evColor = instance.event.resolvedColor.composeColor(palette)
                 val evBadge = AppStrings.formatYearAndCountdownBadge(daysDiff, instance.yearsElapsed, ne)
-                val shraddhaPrefix = if (instance.event.isShraddha) {
-                    val tInfo = TithiCalculator.buildTithiInfo(instance.event.shraddhaTithi)
-                    val amantaMonth = BsDateConverter.getShraddhaLunarMonth(instance.event)
-                    val purnimantaMonth = TithiCalculator.amantaToPurnimantaMonth(
-                        amantaMonth,
-                        instance.event.shraddhaTithi
-                    )
-                    val mName = BsCalendarData.getMonthName(purnimantaMonth, ne)
-                    if (ne) {
-                        "[${AppStrings.shraddhaTag(true)}: $mName ${tInfo.paksha.nepaliName} ${tInfo.nepaliName}] "
-                    } else {
-                        "[${AppStrings.shraddhaTag(false)}: $mName ${tInfo.paksha.shortCode}-${tInfo.shortLabelEn}] "
+                val evRec = instance.event.effectiveRecurrence
+                val tithiPrefix = when (evRec) {
+                    EventRecurrence.YEARLY_SHRADDHA -> {
+                        val tInfo = TithiCalculator.buildTithiInfo(instance.event.shraddhaTithi)
+                        val amantaMonth = BsDateConverter.getShraddhaLunarMonth(instance.event)
+                        val purnimantaMonth = TithiCalculator.amantaToPurnimantaMonth(
+                            amantaMonth,
+                            instance.event.shraddhaTithi
+                        )
+                        val mName = BsCalendarData.getMonthName(purnimantaMonth, ne)
+                        if (ne) {
+                            "[${AppStrings.shraddhaTag(true)}: $mName ${tInfo.paksha.nepaliName} ${tInfo.nepaliName}] "
+                        } else {
+                            "[${AppStrings.shraddhaTag(false)}: $mName ${tInfo.paksha.shortCode}-${tInfo.shortLabelEn}] "
+                        }
                     }
-                } else ""
+
+                    EventRecurrence.MONTHLY_TITHI -> {
+                        val tInfo = TithiCalculator.buildTithiInfo(instance.event.shraddhaTithi)
+                        if (ne) {
+                            "[${AppStrings.monthlyTithiTag(true)}: ${tInfo.paksha.nepaliName} ${tInfo.nepaliName}] "
+                        } else {
+                            "[${AppStrings.monthlyTithiTag(false)}: ${tInfo.paksha.shortCode}-${tInfo.englishName}] "
+                        }
+                    }
+
+                    EventRecurrence.BIWEEKLY_TITHI -> {
+                        val pDay = ((instance.event.shraddhaTithi - 1).mod(15)) + 1
+                        val tInfo = TithiCalculator.buildTithiInfo(pDay)
+                        val tLabel = if (ne) {
+                            if (pDay == 15) "पूर्णिमा/औंसी" else tInfo.nepaliName
+                        } else {
+                            if (pDay == 15) "Purnima/Aunsi" else tInfo.englishName
+                        }
+                        "[${AppStrings.biweeklyTithiTag(ne)}: $tLabel] "
+                    }
+
+                    else -> ""
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1015,7 +1041,13 @@ private fun MinimalTodayStrip(
                         .border(1.dp, evColor)
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    val repeatTag = if (!instance.event.isRepeating) " [${AppStrings.oneTimeTag(ne)}]" else ""
+                    val repeatTag = when (evRec) {
+                        EventRecurrence.ONE_TIME -> " [${AppStrings.oneTimeTag(ne)}]"
+                        EventRecurrence.MONTHLY_BS -> " [${AppStrings.monthlyBsTag(ne)}]"
+                        EventRecurrence.MONTHLY_TITHI -> " [${AppStrings.monthlyTithiTag(ne)}]"
+                        EventRecurrence.BIWEEKLY_TITHI -> " [${AppStrings.biweeklyTithiTag(ne)}]"
+                        else -> ""
+                    }
                     Text(
                         text = "● ${instance.event.title}$repeatTag $evBadge",
                         color = evColor,
@@ -1024,10 +1056,10 @@ private fun MinimalTodayStrip(
                         fontSize = 14.sp,
                         lineHeight = if (ne) 20.sp else 18.sp
                     )
-                    if (shraddhaPrefix.isNotEmpty() || instance.event.notes.isNotBlank()) {
+                    if (tithiPrefix.isNotEmpty() || instance.event.notes.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "$shraddhaPrefix${instance.event.notes}".trim(),
+                            text = "$tithiPrefix${instance.event.notes}".trim(),
                             color = palette.comment,
                             fontFamily = MitiMonospaceFont,
                             fontSize = 12.sp,
@@ -1209,26 +1241,34 @@ private fun MonthEventsAndFestivalsBox(
                     for (ev in allEvents) {
                         if (onlyPublicHolidays && !ev.isPersonalHoliday) continue
                         if (year < ev.startBsYear) continue
+                        val evRec = ev.effectiveRecurrence
                         val matchesText = trimmedQuery.isEmpty() ||
                             ev.title.contains(trimmedQuery, ignoreCase = true) ||
                             ev.note.contains(trimmedQuery, ignoreCase = true) ||
-                            (ev.isShraddha && ("shraddha".contains(trimmedQuery, ignoreCase = true) || "श्राद्ध".contains(trimmedQuery)))
+                            (evRec == EventRecurrence.YEARLY_SHRADDHA && ("shraddha".contains(trimmedQuery, ignoreCase = true) || "श्राद्ध".contains(trimmedQuery))) ||
+                            (evRec.isMonthlyOrFaster && ("monthly".contains(trimmedQuery, ignoreCase = true) || "मासिक".contains(trimmedQuery) || "vrata".contains(trimmedQuery, ignoreCase = true) || "व्रत".contains(trimmedQuery)))
                         if (!matchesText) continue
 
                         val occurrences = BsDateConverter.resolveEventOccurrencesInBsYear(ev, year, missingDayStrategy)
                         for (occ in occurrences) {
                             val ad = BsDateConverter.bsToAd(occ.targetDate)
                             val daysDiff = ChronoUnit.DAYS.between(todayAd, ad)
-                            val yrs = (year - ev.startBsYear).coerceAtLeast(0)
+                            val yrs = if (evRec.isMonthlyOrFaster || !evRec.isRepeating) 0 else (year - ev.startBsYear).coerceAtLeast(0)
                             val mShort = BsCalendarData.getShortMonthName(occ.targetDate.month, ne)
                             val dPad = BsCalendarData.formatNumberPadded(occ.targetDate.day, ne)
-                            val shraddhaTag = if (ev.isShraddha) " (${AppStrings.shraddhaTag(ne)})" else ""
-                            val onceTag = if (!ev.isRepeating) " [${AppStrings.oneTimeTag(ne)}]" else ""
+                            val recTag = when (evRec) {
+                                EventRecurrence.YEARLY_SHRADDHA -> " (${AppStrings.shraddhaTag(ne)})"
+                                EventRecurrence.ONE_TIME -> " [${AppStrings.oneTimeTag(ne)}]"
+                                EventRecurrence.MONTHLY_BS -> " [${AppStrings.monthlyBsTag(ne)}]"
+                                EventRecurrence.MONTHLY_TITHI -> " [${AppStrings.monthlyTithiTag(ne)}]"
+                                EventRecurrence.BIWEEKLY_TITHI -> " [${AppStrings.biweeklyTithiTag(ne)}]"
+                                EventRecurrence.YEARLY_BS -> ""
+                            }
                             results.add(
                                 YearSearchItem(
                                     bsDate = occ.targetDate,
                                     adDate = ad,
-                                    label = "$mShort $dPad | ● ${ev.title}$shraddhaTag$onceTag",
+                                    label = "$mShort $dPad | ● ${ev.title}$recTag",
                                     badge = AppStrings.formatYearAndCountdownBadge(daysDiff, yrs, ne),
                                     color = ev.resolvedColor.composeColor(palette),
                                     isPast = occ.targetDate < todayBs,
@@ -1317,8 +1357,9 @@ private fun MonthEventsAndFestivalsBox(
                 val list = mutableListOf<YearSearchItem>()
                 val candidateYears = listOf(todayBs.year, (todayBs.year + 1).coerceAtMost(BsCalendarData.MAX_YEAR)).distinct()
                 for (ev in allEvents) {
+                    val evRec = ev.effectiveRecurrence
                     var picked: Pair<BsDate, LocalDate>? = null
-                    if (!ev.isRepeating) {
+                    if (!evRec.isRepeating) {
                         val occ = BsDateConverter.resolveEventOccurrence(ev, ev.startBsYear, missingDayStrategy)
                         if (occ != null) {
                             picked = occ.targetDate to BsDateConverter.bsToAd(occ.targetDate)
@@ -1337,17 +1378,23 @@ private fun MonthEventsAndFestivalsBox(
                     if (picked != null) {
                         val (bs, ad) = picked
                         val daysDiff = ChronoUnit.DAYS.between(todayAd, ad)
-                        val yrs = (bs.year - ev.startBsYear).coerceAtLeast(0)
+                        val yrs = if (evRec.isMonthlyOrFaster || !evRec.isRepeating) 0 else (bs.year - ev.startBsYear).coerceAtLeast(0)
                         val mShort = BsCalendarData.getShortMonthName(bs.month, ne)
                         val dPad = BsCalendarData.formatNumberPadded(bs.day, ne)
                         val yStr = BsCalendarData.formatNumber(bs.year, ne)
-                        val shraddhaTag = if (ev.isShraddha) " (${AppStrings.shraddhaTag(ne)})" else ""
-                        val onceTag = if (!ev.isRepeating) " [${AppStrings.oneTimeTag(ne)}]" else ""
+                        val recTag = when (evRec) {
+                            EventRecurrence.YEARLY_SHRADDHA -> " (${AppStrings.shraddhaTag(ne)})"
+                            EventRecurrence.ONE_TIME -> " [${AppStrings.oneTimeTag(ne)}]"
+                            EventRecurrence.MONTHLY_BS -> " [${AppStrings.monthlyBsTag(ne)}]"
+                            EventRecurrence.MONTHLY_TITHI -> " [${AppStrings.monthlyTithiTag(ne)}]"
+                            EventRecurrence.BIWEEKLY_TITHI -> " [${AppStrings.biweeklyTithiTag(ne)}]"
+                            EventRecurrence.YEARLY_BS -> ""
+                        }
                         list.add(
                             YearSearchItem(
                                 bsDate = bs,
                                 adDate = ad,
-                                label = "$yStr $mShort $dPad | ● ${ev.title}$shraddhaTag$onceTag",
+                                label = "$yStr $mShort $dPad | ● ${ev.title}$recTag",
                                 badge = AppStrings.formatYearAndCountdownBadge(daysDiff, yrs, ne),
                                 color = ev.resolvedColor.composeColor(palette),
                                 isPast = bs < todayBs,
@@ -1439,14 +1486,21 @@ private fun MonthEventsAndFestivalsBox(
                         val activeColor = ev.event.resolvedColor.composeColor(palette)
                         val itemColor = if (isPast) pastGray else activeColor
                         val badge = AppStrings.formatYearAndCountdownBadge(daysDiff, ev.yearsElapsed, ne)
-                        val shraddhaSuffix = if (ev.event.isShraddha) " (${AppStrings.shraddhaTag(ne)})" else ""
+                        val recSuffix = when (ev.event.effectiveRecurrence) {
+                            EventRecurrence.YEARLY_SHRADDHA -> " (${AppStrings.shraddhaTag(ne)})"
+                            EventRecurrence.MONTHLY_BS -> " [${AppStrings.monthlyBsTag(ne)}]"
+                            EventRecurrence.MONTHLY_TITHI -> " [${AppStrings.monthlyTithiTag(ne)}]"
+                            EventRecurrence.BIWEEKLY_TITHI -> " [${AppStrings.biweeklyTithiTag(ne)}]"
+                            EventRecurrence.ONE_TIME -> " [${AppStrings.oneTimeTag(ne)}]"
+                            EventRecurrence.YEARLY_BS -> ""
+                        }
                         Row(
                             modifier = rowModifier,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "$dayNum $wd | ● ${ev.event.title}$shraddhaSuffix $badge",
+                                text = "$dayNum $wd | ● ${ev.event.title}$recSuffix $badge",
                                 color = itemColor,
                                 fontFamily = MitiMonospaceFont,
                                 fontWeight = if (isToday || !isPast) FontWeight.Bold else FontWeight.Normal,

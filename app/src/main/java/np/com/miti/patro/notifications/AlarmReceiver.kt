@@ -43,7 +43,12 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
 
                 if (targetBsDate != null) {
-                    val yearsElapsed = (targetYear - event.startBsYear).coerceAtLeast(0)
+                    val rec = event.effectiveRecurrence
+                    val yearsElapsed = if (rec.isMonthlyOrFaster || !rec.isRepeating) {
+                        0
+                    } else {
+                        (targetYear - event.startBsYear).coerceAtLeast(0)
+                    }
                     NotificationHelper.showEventReminderNotification(
                         context = context,
                         eventId = event.id,

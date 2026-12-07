@@ -479,7 +479,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                         it.startBsYear,
                         it.isShraddha,
                         it.shraddhaTithi,
-                        it.isRepeating
+                        it.isRepeating,
+                        it.effectiveRecurrence.key
                     )
                 }
                 val newOnes = payload.events.filter {
@@ -491,7 +492,8 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                             it.startBsYear,
                             it.isShraddha,
                             it.shraddhaTithi,
-                            it.isRepeating
+                            it.isRepeating,
+                            it.effectiveRecurrence.key
                         )
                     )
                 }

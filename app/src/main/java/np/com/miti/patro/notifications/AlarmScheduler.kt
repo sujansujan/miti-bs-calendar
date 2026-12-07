@@ -41,8 +41,9 @@ object AlarmScheduler {
 
         val nowZdt = ZonedDateTime.now(ZoneId.systemDefault())
         val todayBs = BsDateConverter.adToBs(nowZdt.toLocalDate())
-        val startSearchYear = if (event.isRepeating) maxOf(todayBs.year, event.startBsYear) else event.startBsYear
-        val endSearchYear = if (event.isRepeating) BsCalendarData.MAX_YEAR else event.startBsYear
+        val repeating = event.effectiveRecurrence.isRepeating
+        val startSearchYear = if (repeating) maxOf(todayBs.year, event.startBsYear) else event.startBsYear
+        val endSearchYear = if (repeating) BsCalendarData.MAX_YEAR else event.startBsYear
 
         for (candidateYear in startSearchYear..endSearchYear) {
             val occurrences = BsDateConverter.resolveEventOccurrencesInBsYear(

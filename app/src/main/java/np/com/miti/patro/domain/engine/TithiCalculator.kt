@@ -153,11 +153,40 @@ object TithiCalculator {
         )
     }
 
+    internal const val MAX_TITHI_CACHE_SIZE = 1024
+    internal const val MAX_TITHI_SPAN_CACHE_SIZE = 256
+    internal const val MAX_RAW_SUNRISE_CACHE_SIZE = 2048
+    internal const val MAX_LUNATION_DETAILS_CACHE_SIZE = 2048
+    internal const val MAX_SUNRISE_SUNSET_CACHE_SIZE = 2048
+
     private val TITHI_CACHE = ConcurrentHashMap<Long, TithiInfo>(512)
     private val TITHI_SPAN_CACHE = ConcurrentHashMap<Long, TithiTimeSpan>(256)
     private val RAW_SUNRISE_CACHE = ConcurrentHashMap<Long, Int>(1024)
     private val LUNATION_DETAILS_CACHE = ConcurrentHashMap<Long, LunationDetails>(1024)
     private val SUNRISE_SUNSET_CACHE = ConcurrentHashMap<Long, Pair<Double, Double>>(1024)
+
+    private fun <K, V> putBounded(cache: ConcurrentHashMap<K, V>, key: K, value: V, maxSize: Int) {
+        if (cache.size >= maxSize && !cache.containsKey(key)) {
+            cache.clear()
+        }
+        cache[key] = value
+    }
+
+    internal fun cacheSizes(): Map<String, Int> = mapOf(
+        "tithi" to TITHI_CACHE.size,
+        "tithiSpan" to TITHI_SPAN_CACHE.size,
+        "rawSunrise" to RAW_SUNRISE_CACHE.size,
+        "lunation" to LUNATION_DETAILS_CACHE.size,
+        "sunriseSunset" to SUNRISE_SUNSET_CACHE.size
+    )
+
+    fun clearCaches() {
+        TITHI_CACHE.clear()
+        TITHI_SPAN_CACHE.clear()
+        RAW_SUNRISE_CACHE.clear()
+        LUNATION_DETAILS_CACHE.clear()
+        SUNRISE_SUNSET_CACHE.clear()
+    }
 
     private val J2000_EPOCH: LocalDate = LocalDate.of(2000, 1, 1)
     private const val KTM_LAT_DEG = 27.7172
@@ -264,7 +293,7 @@ object TithiCalculator {
             nishitaTithiNumber = tNishita,
             kshayaLunarMonth = lun.kshayaLunarMonth
         )
-        TITHI_CACHE[epochDay] = computed
+        putBounded(TITHI_CACHE, epochDay, computed, MAX_TITHI_CACHE_SIZE)
         return computed
     }
 
@@ -314,7 +343,7 @@ object TithiCalculator {
         val sunriseNst = (720.0 - 4.0 * (KTM_LON_DEG + ha) - eqTime + 345.0) / 60.0
         val sunsetNst = (720.0 - 4.0 * (KTM_LON_DEG - ha) - eqTime + 345.0) / 60.0
         val result = sunriseNst to sunsetNst
-        SUNRISE_SUNSET_CACHE[epochDay] = result
+        putBounded(SUNRISE_SUNSET_CACHE, epochDay, result, MAX_SUNRISE_SUNSET_CACHE_SIZE)
         return result
     }
 
@@ -403,6 +432,9 @@ object TithiCalculator {
         }
 
         // Cache for all days in this lunation (prevAunsiAd + 1 .. endAunsiAd)
+        if (LUNATION_DETAILS_CACHE.size >= MAX_LUNATION_DETAILS_CACHE_SIZE - 35) {
+            LUNATION_DETAILS_CACHE.clear()
+        }
         var fill = prevAunsiAd.plusDays(1)
         while (!fill.isAfter(endAunsiAd)) {
             LUNATION_DETAILS_CACHE[fill.toEpochDay()] = result
@@ -438,7 +470,7 @@ object TithiCalculator {
         RAW_SUNRISE_CACHE[epochDay]?.let { return it }
         val (sunriseNst, _) = kathmanduSunriseSunsetNst(adDate)
         val t = rawTithiAtNstHour(adDate, sunriseNst)
-        RAW_SUNRISE_CACHE[epochDay] = t
+        putBounded(RAW_SUNRISE_CACHE, epochDay, t, MAX_RAW_SUNRISE_CACHE_SIZE)
         return t
     }
 
@@ -520,10 +552,7 @@ object TithiCalculator {
         val (sDate, sH, sM) = toDateTime(startNstHours)
         val (eDate, eH, eM) = toDateTime(endNstHours)
         val span = TithiTimeSpan(sDate, sH, sM, eDate, eH, eM)
-        if (TITHI_SPAN_CACHE.size >= 256) {
-            TITHI_SPAN_CACHE.clear()
-        }
-        TITHI_SPAN_CACHE[cacheKey] = span
+        putBounded(TITHI_SPAN_CACHE, cacheKey, span, MAX_TITHI_SPAN_CACHE_SIZE)
         return span
     }
 

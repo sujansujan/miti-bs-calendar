@@ -76,9 +76,16 @@ object GoogleCalendarSyncHelper {
         deleteSyncedOccurrences(context, event.id)
 
         val currentBsYear = BsDateConverter.todayBs().year
-        val startYear = if (event.isRepeating) maxOf(currentBsYear, event.startBsYear) else event.startBsYear
-        val endYear = if (event.isRepeating) {
-            (currentBsYear + yearsAhead).coerceAtMost(BsCalendarData.MAX_YEAR)
+        val recurrence = event.effectiveRecurrence
+        val cappedYearsAhead = when (recurrence) {
+            np.com.miti.patro.domain.model.EventRecurrence.BIWEEKLY_TITHI -> minOf(yearsAhead, 1)
+            np.com.miti.patro.domain.model.EventRecurrence.MONTHLY_BS,
+            np.com.miti.patro.domain.model.EventRecurrence.MONTHLY_TITHI -> minOf(yearsAhead, 2)
+            else -> yearsAhead
+        }
+        val startYear = if (recurrence.isRepeating) maxOf(currentBsYear, event.startBsYear) else event.startBsYear
+        val endYear = if (recurrence.isRepeating) {
+            (currentBsYear + cappedYearsAhead).coerceAtMost(BsCalendarData.MAX_YEAR)
         } else {
             event.startBsYear.coerceIn(BsCalendarData.MIN_YEAR, BsCalendarData.MAX_YEAR)
         }

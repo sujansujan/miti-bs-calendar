@@ -6,6 +6,7 @@ import np.com.miti.patro.domain.engine.BsDateConverter
 import np.com.miti.patro.domain.engine.NepaliFestivals
 import np.com.miti.patro.domain.engine.TithiCalculator
 import np.com.miti.patro.domain.model.BsDate
+import np.com.miti.patro.domain.model.EventRecurrence
 import np.com.miti.patro.domain.model.MissingDayStrategy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -460,5 +461,113 @@ class BsCalendarEngineTest {
             assertEquals("BS $y Baisakh 1 must be in April", 4, b1.monthValue)
             assertTrue("BS $y Baisakh 1 ($b1) must fall on April 13 or 14", b1.dayOfMonth in 13..14)
         }
+    }
+
+    @Test
+    fun monthlyBsRecurrence_respectsStartMonthAndMissingDayStrategies() {
+        val rent = EventEntity(
+            id = 10L,
+            title = "House Rent",
+            bsMonth = 8,
+            bsDay = 1,
+            startBsYear = 2083,
+            isRepeating = true,
+            recurrence = EventRecurrence.MONTHLY_BS.key
+        )
+        val occ2083 = BsDateConverter.resolveEventOccurrencesInBsYear(rent, 2083, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertEquals(listOf(8, 9, 10, 11, 12), occ2083.map { it.targetDate.month })
+        assertTrue(occ2083.all { it.targetDate.day == 1 })
+
+        val occ2084 = BsDateConverter.resolveEventOccurrencesInBsYear(rent, 2084, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertEquals((1..12).toList(), occ2084.map { it.targetDate.month })
+        assertTrue(BsDateConverter.resolveEventOccurrencesInBsYear(rent, 2082, MissingDayStrategy.CLAMP_TO_LAST_DAY).isEmpty())
+
+        // Day 31 across BS 2083: Mangsir(29) & Magh(29) clamp or skip cleanly
+        val day31 = EventEntity(
+            id = 11L,
+            title = "Month End Billing",
+            bsMonth = 1,
+            bsDay = 31,
+            startBsYear = 2083,
+            isRepeating = true,
+            recurrence = EventRecurrence.MONTHLY_BS.key
+        )
+        val clamped = BsDateConverter.resolveEventOccurrencesInBsYear(day31, 2083, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertEquals(12, clamped.size)
+        assertEquals(BsDate(2083, 8, 29), clamped.first { it.targetDate.month == 8 }.targetDate)
+        assertTrue(clamped.first { it.targetDate.month == 8 }.wasAdjusted)
+
+        val skipped = BsDateConverter.resolveEventOccurrencesInBsYear(day31, 2083, MissingDayStrategy.SKIP_YEAR)
+        // BS 2083 months with >= 31 days: Baisakh(31), Jestha(31), Ashadh(32), Shrawan(31), Bhadra(31), Ashwin(31) = 6 months
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), skipped.map { it.targetDate.month })
+    }
+
+    @Test
+    fun monthlyAndBiweeklyTithiRecurrence_matchLunationsWithoutDuplicates() {
+        // Monthly Purnima (15) across BS 2083 (Adhik Jestha -> 13 Purnimas) and BS 2084 (12 Purnimas)
+        val purnimaVrata = EventEntity(
+            id = 12L,
+            title = "Purnima Vrata",
+            bsMonth = 1,
+            bsDay = 1,
+            startBsYear = 2083,
+            isShraddha = false,
+            shraddhaTithi = 15,
+            isRepeating = true,
+            recurrence = EventRecurrence.MONTHLY_TITHI.key
+        )
+        val purnimas2083 = BsDateConverter.resolveEventOccurrencesInBsYear(purnimaVrata, 2083, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertEquals("BS 2083 (with Adhik Jestha) must have 13 Purnimas", 13, purnimas2083.size)
+        val purnimas2084 = BsDateConverter.resolveEventOccurrencesInBsYear(purnimaVrata, 2084, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertEquals("BS 2084 must have 12 Purnimas", 12, purnimas2084.size)
+        // Verify consecutive Purnimas are 28..31 days apart (never duplicated on Vriddhi)
+        for (i in 1 until purnimas2084.size) {
+            val gap = ChronoUnit.DAYS.between(
+                BsDateConverter.bsToAd(purnimas2084[i - 1].targetDate),
+                BsDateConverter.bsToAd(purnimas2084[i].targetDate)
+            )
+            assertTrue("Purnima gap $gap must be 28..31 days", gap in 28L..31L)
+        }
+
+        // Biweekly Ekadashi (both Shukla 11 and Krishna 26) across BS 2084
+        val ekadashiVrata = EventEntity(
+            id = 13L,
+            title = "Ekadashi Vrata",
+            bsMonth = 1,
+            bsDay = 1,
+            startBsYear = 2084,
+            isShraddha = false,
+            shraddhaTithi = 11,
+            isRepeating = true,
+            recurrence = EventRecurrence.BIWEEKLY_TITHI.key
+        )
+        val ekadashis2084 = BsDateConverter.resolveEventOccurrencesInBsYear(ekadashiVrata, 2084, MissingDayStrategy.CLAMP_TO_LAST_DAY)
+        assertTrue("BS 2084 must have 24 or 25 Ekadashis, got ${ekadashis2084.size}", ekadashis2084.size in 24..25)
+        for (i in 1 until ekadashis2084.size) {
+            val gap = ChronoUnit.DAYS.between(
+                BsDateConverter.bsToAd(ekadashis2084[i - 1].targetDate),
+                BsDateConverter.bsToAd(ekadashis2084[i].targetDate)
+            )
+            assertTrue("Ekadashi gap $gap must be 13..17 days", gap in 13L..17L)
+        }
+
+        // Legacy recurrence inference stays 100% backwards-compatible
+        assertEquals(EventRecurrence.YEARLY_SHRADDHA, EventEntity(title = "S", bsMonth = 1, bsDay = 1, startBsYear = 2083, isShraddha = true).effectiveRecurrence)
+        assertEquals(EventRecurrence.ONE_TIME, EventEntity(title = "O", bsMonth = 1, bsDay = 1, startBsYear = 2083, isRepeating = false).effectiveRecurrence)
+        assertEquals(EventRecurrence.YEARLY_BS, EventEntity(title = "Y", bsMonth = 1, bsDay = 1, startBsYear = 2083).effectiveRecurrence)
+    }
+
+    @Test
+    fun tithiCalculatorCaches_stayStrictlyBoundedAcrossManyYears() {
+        TithiCalculator.clearCaches()
+        val start = LocalDate.of(2020, 1, 1)
+        for (i in 0 until 2600) {
+            TithiCalculator.calculateTithiAtSunrise(start.plusDays(i.toLong()))
+        }
+        val sizes = TithiCalculator.cacheSizes()
+        assertTrue("tithi cache exceeded bound: ${sizes["tithi"]}", (sizes["tithi"] ?: 0) <= TithiCalculator.MAX_TITHI_CACHE_SIZE)
+        assertTrue("rawSunrise cache exceeded bound: ${sizes["rawSunrise"]}", (sizes["rawSunrise"] ?: 0) <= TithiCalculator.MAX_RAW_SUNRISE_CACHE_SIZE)
+        assertTrue("lunation cache exceeded bound: ${sizes["lunation"]}", (sizes["lunation"] ?: 0) <= TithiCalculator.MAX_LUNATION_DETAILS_CACHE_SIZE)
+        assertTrue("sunriseSunset cache exceeded bound: ${sizes["sunriseSunset"]}", (sizes["sunriseSunset"] ?: 0) <= TithiCalculator.MAX_SUNRISE_SUNSET_CACHE_SIZE)
     }
 }

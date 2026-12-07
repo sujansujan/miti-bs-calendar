@@ -2,6 +2,7 @@ package np.com.miti.patro.domain.engine
 
 import np.com.miti.patro.data.local.EventEntity
 import np.com.miti.patro.domain.model.BsDate
+import np.com.miti.patro.domain.model.EventRecurrence
 import np.com.miti.patro.domain.model.MissingDayStrategy
 import np.com.miti.patro.domain.model.ResolvedBsOccurrence
 import java.time.LocalDate
@@ -169,35 +170,144 @@ object BsDateConverter {
         strategy: MissingDayStrategy
     ): List<ResolvedBsOccurrence> {
         if (targetBsYear !in BsCalendarData.MIN_YEAR..BsCalendarData.MAX_YEAR) return emptyList()
-        if (!event.isRepeating && targetBsYear != event.startBsYear) return emptyList()
+        val recurrence = event.effectiveRecurrence
+        if (recurrence == EventRecurrence.ONE_TIME && targetBsYear != event.startBsYear) return emptyList()
 
-        if (event.isShraddha && event.shraddhaTithi in 1..30) {
-            val targetLunarMonth = getShraddhaLunarMonth(event)
-            return resolveShraddhaOccurrences(
-                targetLunarMonth = targetLunarMonth,
-                targetTithi = event.shraddhaTithi,
-                targetBsYear = targetBsYear
-            )
-        }
-
-        if (!event.isRepeating) {
-            val maxDay = BsCalendarData.getDaysInMonth(event.startBsYear, event.bsMonth)
-            return listOf(
-                ResolvedBsOccurrence(
-                    targetDate = BsDate(event.startBsYear, event.bsMonth, event.bsDay.coerceIn(1, maxDay)),
-                    wasAdjusted = false
+        return when (recurrence) {
+            EventRecurrence.ONE_TIME -> {
+                val safeMonth = event.bsMonth.coerceIn(1, 12)
+                val maxDay = BsCalendarData.getDaysInMonth(event.startBsYear, safeMonth)
+                listOf(
+                    ResolvedBsOccurrence(
+                        targetDate = BsDate(event.startBsYear, safeMonth, event.bsDay.coerceIn(1, maxDay)),
+                        wasAdjusted = false
+                    )
                 )
-            )
-        }
+            }
 
-        return listOfNotNull(
-            resolveRepeatingDate(
-                originMonth = event.bsMonth,
-                originDay = event.bsDay,
+            EventRecurrence.YEARLY_SHRADDHA -> {
+                if (event.shraddhaTithi !in 1..30) return emptyList()
+                val targetLunarMonth = getShraddhaLunarMonth(event)
+                resolveShraddhaOccurrences(
+                    targetLunarMonth = targetLunarMonth,
+                    targetTithi = event.shraddhaTithi,
+                    targetBsYear = targetBsYear
+                )
+            }
+
+            EventRecurrence.MONTHLY_BS -> {
+                resolveMonthlyBsOccurrences(
+                    originStartYear = event.startBsYear,
+                    originStartMonth = event.bsMonth,
+                    originDay = event.bsDay,
+                    targetBsYear = targetBsYear,
+                    strategy = strategy
+                )
+            }
+
+            EventRecurrence.MONTHLY_TITHI -> {
+                if (event.shraddhaTithi !in 1..30) return emptyList()
+                val startBs = BsDate(
+                    event.startBsYear.coerceIn(BsCalendarData.MIN_YEAR, BsCalendarData.MAX_YEAR),
+                    event.bsMonth.coerceIn(1, 12),
+                    event.bsDay.coerceIn(1, BsCalendarData.getDaysInMonth(
+                        event.startBsYear.coerceIn(BsCalendarData.MIN_YEAR, BsCalendarData.MAX_YEAR),
+                        event.bsMonth.coerceIn(1, 12)
+                    ))
+                )
+                resolveMonthlyTithiOccurrences(
+                    targetTithis = setOf(event.shraddhaTithi),
+                    startBsDate = startBs,
+                    targetBsYear = targetBsYear
+                )
+            }
+
+            EventRecurrence.BIWEEKLY_TITHI -> {
+                val pakshaDay = ((event.shraddhaTithi - 1).mod(15)) + 1
+                if (event.shraddhaTithi !in 1..30) return emptyList()
+                val startBs = BsDate(
+                    event.startBsYear.coerceIn(BsCalendarData.MIN_YEAR, BsCalendarData.MAX_YEAR),
+                    event.bsMonth.coerceIn(1, 12),
+                    event.bsDay.coerceIn(1, BsCalendarData.getDaysInMonth(
+                        event.startBsYear.coerceIn(BsCalendarData.MIN_YEAR, BsCalendarData.MAX_YEAR),
+                        event.bsMonth.coerceIn(1, 12)
+                    ))
+                )
+                resolveMonthlyTithiOccurrences(
+                    targetTithis = setOf(pakshaDay, pakshaDay + 15),
+                    startBsDate = startBs,
+                    targetBsYear = targetBsYear
+                )
+            }
+
+            EventRecurrence.YEARLY_BS -> {
+                listOfNotNull(
+                    resolveRepeatingDate(
+                        originMonth = event.bsMonth,
+                        originDay = event.bsDay,
+                        targetBsYear = targetBsYear,
+                        strategy = strategy
+                    )
+                )
+            }
+        }
+    }
+
+    private fun resolveMonthlyBsOccurrences(
+        originStartYear: Int,
+        originStartMonth: Int,
+        originDay: Int,
+        targetBsYear: Int,
+        strategy: MissingDayStrategy
+    ): List<ResolvedBsOccurrence> {
+        if (targetBsYear < originStartYear) return emptyList()
+        val startMonth = if (targetBsYear == originStartYear) originStartMonth.coerceIn(1, 12) else 1
+        val results = mutableListOf<ResolvedBsOccurrence>()
+        val seenDates = HashSet<BsDate>(12)
+        for (m in startMonth..12) {
+            val occ = resolveRepeatingDate(
+                originMonth = m,
+                originDay = originDay,
                 targetBsYear = targetBsYear,
                 strategy = strategy
             )
-        )
+            if (occ != null && seenDates.add(occ.targetDate)) {
+                results.add(occ)
+            }
+        }
+        return results.sortedBy { it.targetDate }
+    }
+
+    private fun resolveMonthlyTithiOccurrences(
+        targetTithis: Set<Int>,
+        startBsDate: BsDate,
+        targetBsYear: Int
+    ): List<ResolvedBsOccurrence> {
+        if (targetBsYear < startBsDate.year || targetTithis.isEmpty()) return emptyList()
+        val firstAd = bsToAd(targetBsYear, 1, 1)
+        val totalDays = BsCalendarData.getDaysInYear(targetBsYear)
+        val results = mutableListOf<ResolvedBsOccurrence>()
+
+        for (offset in 0 until totalDays) {
+            val ad = firstAd.plusDays(offset.toLong())
+            val bs = adToBs(ad)
+            if (bs < startBsDate) continue
+            val tInfo = TithiCalculator.calculateTithiAtSunrise(ad)
+            val sunriseMatch = (tInfo.number in targetTithis && !tInfo.isVriddhiSecondDay)
+            val kshayaMatch = (tInfo.kshayaTithiNumber != null && tInfo.kshayaTithiNumber in targetTithis)
+            if (sunriseMatch || kshayaMatch) {
+                val wasAdj = !sunriseMatch && kshayaMatch
+                val note = if (wasAdj) "Tithi Kshaya on ${bs.formatIso()}" else null
+                results.add(
+                    ResolvedBsOccurrence(
+                        targetDate = bs,
+                        wasAdjusted = wasAdj,
+                        adjustmentNote = note
+                    )
+                )
+            }
+        }
+        return results
     }
 
     private fun resolveShraddhaOccurrences(

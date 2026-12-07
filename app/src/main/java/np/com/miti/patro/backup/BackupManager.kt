@@ -66,6 +66,7 @@ object BackupManager {
                 put("isShraddha", ev.isShraddha)
                 put("shraddhaTithi", ev.shraddhaTithi)
                 put("isRepeating", ev.isRepeating)
+                put("recurrence", ev.effectiveRecurrence.key)
                 put("reminderEnabled", ev.reminderEnabled)
                 put("reminderDaysBefore", ev.reminderDaysBefore)
                 put("reminderHour", ev.reminderHour)
@@ -120,6 +121,14 @@ object BackupManager {
                 fallbackPersonalHoliday = isPersonalHoliday
             ).key
 
+            val isShraddha = obj.optBoolean("isShraddha", false)
+            val isRepeating = obj.optBoolean("isRepeating", true)
+            val recurrence = np.com.miti.patro.domain.model.EventRecurrence.fromKeyOrLegacy(
+                key = obj.optString("recurrence", ""),
+                isShraddha = isShraddha,
+                isRepeating = isRepeating
+            )
+
             eventsList.add(
                 EventEntity(
                     id = 0L,
@@ -130,9 +139,10 @@ object BackupManager {
                     startBsYear = startBsYear,
                     isPersonalHoliday = isPersonalHoliday,
                     colorKey = colorKey,
-                    isShraddha = obj.optBoolean("isShraddha", false),
+                    isShraddha = (recurrence == np.com.miti.patro.domain.model.EventRecurrence.YEARLY_SHRADDHA),
                     shraddhaTithi = obj.optInt("shraddhaTithi", 0).coerceIn(0, 30),
-                    isRepeating = obj.optBoolean("isRepeating", true),
+                    isRepeating = recurrence.isRepeating,
+                    recurrence = recurrence.key,
                     reminderEnabled = obj.optBoolean("reminderEnabled", true),
                     reminderDaysBefore = obj.optInt("reminderDaysBefore", 0).coerceIn(0, 30),
                     reminderHour = obj.optInt("reminderHour", 7).coerceIn(0, 23),

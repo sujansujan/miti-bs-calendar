@@ -33,6 +33,7 @@ import np.com.miti.patro.domain.engine.BsDateConverter
 import np.com.miti.patro.domain.engine.TithiCalculator
 import np.com.miti.patro.domain.model.BsDate
 import np.com.miti.patro.domain.model.EventColor
+import np.com.miti.patro.domain.model.EventRecurrence
 import np.com.miti.patro.domain.model.MissingDayStrategy
 import np.com.miti.patro.ui.components.AsciiHorizontalRule
 import np.com.miti.patro.ui.components.BracketButton
@@ -71,9 +72,13 @@ fun EventEditorDialog(
 
     var title by remember { mutableStateOf(existingEvent?.title ?: "") }
     var notes by remember { mutableStateOf(existingEvent?.notes ?: "") }
-    var isShraddha by remember { mutableStateOf(existingEvent?.isShraddha ?: false) }
-    var isRepeating by remember { mutableStateOf(existingEvent?.isRepeating ?: true) }
-    var shraddhaTithi by remember {
+    var recurrence by remember {
+        mutableStateOf(existingEvent?.effectiveRecurrence ?: EventRecurrence.YEARLY_BS)
+    }
+    var monthlyBsDay by remember {
+        mutableIntStateOf((existingEvent?.bsDay ?: anchorBsDate.day).coerceIn(1, 32))
+    }
+    var targetTithi by remember {
         mutableIntStateOf(
             if (existingEvent != null && existingEvent.shraddhaTithi in 1..30) {
                 existingEvent.shraddhaTithi
@@ -84,7 +89,10 @@ fun EventEditorDialog(
     }
     var shraddhaPurnimantaMonth by remember {
         mutableIntStateOf(
-            if (existingEvent != null && existingEvent.isShraddha && existingEvent.shraddhaTithi in 1..30) {
+            if (existingEvent != null &&
+                existingEvent.effectiveRecurrence == EventRecurrence.YEARLY_SHRADDHA &&
+                existingEvent.shraddhaTithi in 1..30
+            ) {
                 TithiCalculator.amantaToPurnimantaMonth(
                     BsDateConverter.getShraddhaLunarMonth(existingEvent),
                     existingEvent.shraddhaTithi
@@ -130,6 +138,7 @@ fun EventEditorDialog(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    val isTithiMode = recurrence.isTithiBased
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -144,47 +153,86 @@ fun EventEditorDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             BracketButton(
                                 label = AppStrings.modeSolarBs(ne),
-                                highlighted = !isShraddha,
-                                onClick = { isShraddha = false },
-                                textColor = if (!isShraddha) palette.cyan else palette.comment
+                                highlighted = !isTithiMode,
+                                onClick = {
+                                    if (isTithiMode) recurrence = EventRecurrence.YEARLY_BS
+                                },
+                                textColor = if (!isTithiMode) palette.cyan else palette.comment,
+                                compact = true
                             )
                             BracketButton(
                                 label = AppStrings.modeShraddhaTithi(ne),
-                                highlighted = isShraddha,
+                                highlighted = isTithiMode,
                                 onClick = {
-                                    isShraddha = true
-                                    isRepeating = true
+                                    if (!isTithiMode) recurrence = EventRecurrence.YEARLY_SHRADDHA
                                 },
-                                textColor = if (isShraddha) palette.orange else palette.comment
+                                textColor = if (isTithiMode) palette.orange else palette.comment,
+                                compact = true
                             )
                         }
                     }
 
-                    if (!isShraddha) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = AppStrings.repeatScheduleLabel(ne),
-                                color = palette.comment,
-                                fontFamily = MitiMonospaceFont,
-                                fontSize = 11.sp
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = AppStrings.repeatScheduleLabel(ne),
+                            color = palette.comment,
+                            fontFamily = MitiMonospaceFont,
+                            fontSize = 11.sp
+                        )
+                        if (!isTithiMode) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 BracketButton(
                                     label = AppStrings.repeatAnnualBtn(ne),
-                                    highlighted = isRepeating,
-                                    onClick = { isRepeating = true },
-                                    textColor = if (isRepeating) palette.green else palette.comment
+                                    highlighted = recurrence == EventRecurrence.YEARLY_BS,
+                                    onClick = { recurrence = EventRecurrence.YEARLY_BS },
+                                    textColor = if (recurrence == EventRecurrence.YEARLY_BS) palette.green else palette.comment,
+                                    compact = true
+                                )
+                                BracketButton(
+                                    label = AppStrings.repeatMonthlyBtn(ne),
+                                    highlighted = recurrence == EventRecurrence.MONTHLY_BS,
+                                    onClick = { recurrence = EventRecurrence.MONTHLY_BS },
+                                    textColor = if (recurrence == EventRecurrence.MONTHLY_BS) palette.cyan else palette.comment,
+                                    compact = true
                                 )
                                 BracketButton(
                                     label = AppStrings.repeatOnceBtn(ne),
-                                    highlighted = !isRepeating,
-                                    onClick = { isRepeating = false },
-                                    textColor = if (!isRepeating) palette.yellow else palette.comment
+                                    highlighted = recurrence == EventRecurrence.ONE_TIME,
+                                    onClick = { recurrence = EventRecurrence.ONE_TIME },
+                                    textColor = if (recurrence == EventRecurrence.ONE_TIME) palette.yellow else palette.comment,
+                                    compact = true
+                                )
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                BracketButton(
+                                    label = AppStrings.tithiAnnualShraddhaBtn(ne),
+                                    highlighted = recurrence == EventRecurrence.YEARLY_SHRADDHA,
+                                    onClick = { recurrence = EventRecurrence.YEARLY_SHRADDHA },
+                                    textColor = if (recurrence == EventRecurrence.YEARLY_SHRADDHA) palette.orange else palette.comment,
+                                    compact = true
+                                )
+                                BracketButton(
+                                    label = AppStrings.tithiMonthlyBtn(ne),
+                                    highlighted = recurrence == EventRecurrence.MONTHLY_TITHI,
+                                    onClick = { recurrence = EventRecurrence.MONTHLY_TITHI },
+                                    textColor = if (recurrence == EventRecurrence.MONTHLY_TITHI) palette.cyan else palette.comment,
+                                    compact = true
+                                )
+                                BracketButton(
+                                    label = AppStrings.tithiBiweeklyBtn(ne),
+                                    highlighted = recurrence == EventRecurrence.BIWEEKLY_TITHI,
+                                    onClick = {
+                                        recurrence = EventRecurrence.BIWEEKLY_TITHI
+                                        targetTithi = ((targetTithi - 1).mod(15)) + 1
+                                    },
+                                    textColor = if (recurrence == EventRecurrence.BIWEEKLY_TITHI) palette.green else palette.comment,
+                                    compact = true
                                 )
                             }
                         }
@@ -192,80 +240,246 @@ fun EventEditorDialog(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    if (!isShraddha) {
-                        Text(
-                            text = "${AppStrings.bsDateFieldLabel(ne)} ${effectiveBsDate.formatHuman(ne)}",
-                            color = palette.orange,
-                            fontFamily = MitiMonospaceFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    } else {
-                        val mName = BsCalendarData.monthName(shraddhaPurnimantaMonth, ne)
-                        val tInfo = TithiCalculator.buildTithiInfo(shraddhaTithi)
-                        val tDisplay = if (ne) {
-                            "${tInfo.nepaliName} (${tInfo.paksha.nepaliName})"
-                        } else {
-                            "${tInfo.englishName} (${tInfo.paksha.shortCode})"
-                        }
-                        Text(
-                            text = "${AppStrings.shraddhaTithiFieldLabel(ne)} $mName • $tDisplay",
-                            color = palette.orange,
-                            fontFamily = MitiMonospaceFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BracketButton(
-                                label = "-Month",
-                                onClick = {
-                                    shraddhaPurnimantaMonth = if (shraddhaPurnimantaMonth <= 1) 12 else shraddhaPurnimantaMonth - 1
-                                }
-                            )
+                    when (recurrence) {
+                        EventRecurrence.YEARLY_BS, EventRecurrence.ONE_TIME -> {
                             Text(
-                                text = mName,
-                                color = palette.cyan,
+                                text = "${AppStrings.bsDateFieldLabel(ne)} ${effectiveBsDate.formatHuman(ne)}",
+                                color = palette.orange,
                                 fontFamily = MitiMonospaceFont,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
-                            BracketButton(
-                                label = "+Month",
-                                onClick = {
-                                    shraddhaPurnimantaMonth = if (shraddhaPurnimantaMonth >= 12) 1 else shraddhaPurnimantaMonth + 1
-                                }
-                            )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BracketButton(
-                                label = "-Tithi",
-                                onClick = {
-                                    shraddhaTithi = if (shraddhaTithi <= 1) 30 else shraddhaTithi - 1
-                                }
-                            )
+
+                        EventRecurrence.MONTHLY_BS -> {
+                            val dayStr = BsCalendarData.formatNumber(monthlyBsDay, ne)
                             Text(
-                                text = "${tInfo.phaseSymbol} #${BsCalendarData.formatNumber(shraddhaTithi, ne)}",
-                                color = palette.cyan,
+                                text = "${AppStrings.everyBsMonthDayLabel(ne)} $dayStr",
+                                color = palette.orange,
                                 fontFamily = MitiMonospaceFont,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
-                            BracketButton(
-                                label = "+Tithi",
-                                onClick = {
-                                    shraddhaTithi = if (shraddhaTithi >= 30) 1 else shraddhaTithi + 1
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BracketButton(
+                                    label = "-1d",
+                                    onClick = { monthlyBsDay = if (monthlyBsDay <= 1) 32 else monthlyBsDay - 1 },
+                                    compact = true
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(1, 15, 30).forEach { presetDay ->
+                                        BracketButton(
+                                            label = BsCalendarData.formatNumber(presetDay, ne),
+                                            highlighted = (monthlyBsDay == presetDay),
+                                            onClick = { monthlyBsDay = presetDay },
+                                            textColor = if (monthlyBsDay == presetDay) palette.cyan else palette.comment,
+                                            compact = true
+                                        )
+                                    }
                                 }
+                                BracketButton(
+                                    label = "+1d",
+                                    onClick = { monthlyBsDay = if (monthlyBsDay >= 32) 1 else monthlyBsDay + 1 },
+                                    compact = true
+                                )
+                            }
+                        }
+
+                        EventRecurrence.YEARLY_SHRADDHA -> {
+                            val mName = BsCalendarData.monthName(shraddhaPurnimantaMonth, ne)
+                            val tInfo = TithiCalculator.buildTithiInfo(targetTithi)
+                            val tDisplay = if (ne) {
+                                "${tInfo.nepaliName} (${tInfo.paksha.nepaliName})"
+                            } else {
+                                "${tInfo.englishName} (${tInfo.paksha.shortCode})"
+                            }
+                            Text(
+                                text = "${AppStrings.shraddhaTithiFieldLabel(ne)} $mName • $tDisplay",
+                                color = palette.orange,
+                                fontFamily = MitiMonospaceFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
                             )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BracketButton(
+                                    label = "-Month",
+                                    onClick = {
+                                        shraddhaPurnimantaMonth = if (shraddhaPurnimantaMonth <= 1) 12 else shraddhaPurnimantaMonth - 1
+                                    }
+                                )
+                                Text(
+                                    text = mName,
+                                    color = palette.cyan,
+                                    fontFamily = MitiMonospaceFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                BracketButton(
+                                    label = "+Month",
+                                    onClick = {
+                                        shraddhaPurnimantaMonth = if (shraddhaPurnimantaMonth >= 12) 1 else shraddhaPurnimantaMonth + 1
+                                    }
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BracketButton(
+                                    label = "-Tithi",
+                                    onClick = {
+                                        targetTithi = if (targetTithi <= 1) 30 else targetTithi - 1
+                                    }
+                                )
+                                Text(
+                                    text = "${tInfo.phaseSymbol} #${BsCalendarData.formatNumber(targetTithi, ne)}",
+                                    color = palette.cyan,
+                                    fontFamily = MitiMonospaceFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                BracketButton(
+                                    label = "+Tithi",
+                                    onClick = {
+                                        targetTithi = if (targetTithi >= 30) 1 else targetTithi + 1
+                                    }
+                                )
+                            }
+                        }
+
+                        EventRecurrence.MONTHLY_TITHI -> {
+                            val tInfo = TithiCalculator.buildTithiInfo(targetTithi)
+                            val tDisplay = if (ne) {
+                                "${tInfo.nepaliName} (${tInfo.paksha.nepaliName})"
+                            } else {
+                                "${tInfo.englishName} (${tInfo.paksha.shortCode})"
+                            }
+                            Text(
+                                text = "${AppStrings.monthlyTithiFieldLabel(ne)} $tDisplay",
+                                color = palette.orange,
+                                fontFamily = MitiMonospaceFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BracketButton(
+                                    label = "-Tithi",
+                                    onClick = { targetTithi = if (targetTithi <= 1) 30 else targetTithi - 1 },
+                                    compact = true
+                                )
+                                Text(
+                                    text = "${tInfo.phaseSymbol} #${BsCalendarData.formatNumber(targetTithi, ne)}",
+                                    color = palette.cyan,
+                                    fontFamily = MitiMonospaceFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                BracketButton(
+                                    label = "+Tithi",
+                                    onClick = { targetTithi = if (targetTithi >= 30) 1 else targetTithi + 1 },
+                                    compact = true
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    15 to (if (ne) "पूर्णिमा" else "Purnima"),
+                                    30 to (if (ne) "औंसी" else "Aunsi"),
+                                    11 to (if (ne) "शु.एका" else "S-Ekad"),
+                                    19 to (if (ne) "कृ.चतु" else "K-Chat")
+                                ).forEach { (presetNum, presetLbl) ->
+                                    BracketButton(
+                                        label = presetLbl,
+                                        highlighted = (targetTithi == presetNum),
+                                        onClick = { targetTithi = presetNum },
+                                        textColor = if (targetTithi == presetNum) palette.cyan else palette.comment,
+                                        compact = true
+                                    )
+                                }
+                            }
+                        }
+
+                        EventRecurrence.BIWEEKLY_TITHI -> {
+                            val pakshaDay = ((targetTithi - 1).mod(15)) + 1
+                            val tInfo = TithiCalculator.buildTithiInfo(pakshaDay)
+                            val tName = if (ne) {
+                                if (pakshaDay == 15) "पूर्णिमा / औंसी" else tInfo.nepaliName
+                            } else {
+                                if (pakshaDay == 15) "Purnima / Aunsi" else tInfo.englishName
+                            }
+                            Text(
+                                text = "${AppStrings.biweeklyTithiFieldLabel(ne)} $tName",
+                                color = palette.orange,
+                                fontFamily = MitiMonospaceFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BracketButton(
+                                    label = "-Tithi",
+                                    onClick = { targetTithi = if (pakshaDay <= 1) 15 else pakshaDay - 1 },
+                                    compact = true
+                                )
+                                Text(
+                                    text = "#${BsCalendarData.formatNumber(pakshaDay, ne)} (S+K)",
+                                    color = palette.cyan,
+                                    fontFamily = MitiMonospaceFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                BracketButton(
+                                    label = "+Tithi",
+                                    onClick = { targetTithi = if (pakshaDay >= 15) 1 else pakshaDay + 1 },
+                                    compact = true
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    11 to (if (ne) "एकादशी" else "Ekadashi"),
+                                    8 to (if (ne) "अष्टमी" else "Ashtami"),
+                                    4 to (if (ne) "चतुर्थी" else "Chaturthi"),
+                                    13 to (if (ne) "प्रदोष" else "Pradosh")
+                                ).forEach { (presetNum, presetLbl) ->
+                                    BracketButton(
+                                        label = presetLbl,
+                                        highlighted = (pakshaDay == presetNum),
+                                        onClick = { targetTithi = presetNum },
+                                        textColor = if (pakshaDay == presetNum) palette.green else palette.comment,
+                                        compact = true
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -448,26 +662,38 @@ fun EventEditorDialog(
                         onClick = {
                             val cleanTitle = title.trim().take(100)
                             if (cleanTitle.isNotEmpty()) {
-                                val savedDate = if (isShraddha) {
-                                    val targetAmanta = TithiCalculator.purnimantaToAmantaMonth(
-                                        shraddhaPurnimantaMonth,
-                                        shraddhaTithi
-                                    )
-                                    if (existingEvent != null &&
-                                        existingEvent.isShraddha &&
-                                        targetAmanta == BsDateConverter.getShraddhaLunarMonth(existingEvent) &&
-                                        shraddhaTithi == existingEvent.shraddhaTithi
-                                    ) {
-                                        effectiveBsDate
-                                    } else {
-                                        BsDateConverter.findAnchorDateForShraddha(
-                                            targetAmantaMonth = targetAmanta,
-                                            targetTithi = shraddhaTithi,
-                                            preferredBsYear = effectiveBsDate.year
+                                val savedDate = when (recurrence) {
+                                    EventRecurrence.YEARLY_SHRADDHA -> {
+                                        val targetAmanta = TithiCalculator.purnimantaToAmantaMonth(
+                                            shraddhaPurnimantaMonth,
+                                            targetTithi
                                         )
+                                        if (existingEvent != null &&
+                                            existingEvent.effectiveRecurrence == EventRecurrence.YEARLY_SHRADDHA &&
+                                            targetAmanta == BsDateConverter.getShraddhaLunarMonth(existingEvent) &&
+                                            targetTithi == existingEvent.shraddhaTithi
+                                        ) {
+                                            effectiveBsDate
+                                        } else {
+                                            BsDateConverter.findAnchorDateForShraddha(
+                                                targetAmantaMonth = targetAmanta,
+                                                targetTithi = targetTithi,
+                                                preferredBsYear = effectiveBsDate.year
+                                            )
+                                        }
                                     }
-                                } else {
-                                    effectiveBsDate
+
+                                    EventRecurrence.MONTHLY_BS -> {
+                                        BsDate(effectiveBsDate.year, effectiveBsDate.month, monthlyBsDay)
+                                    }
+
+                                    else -> effectiveBsDate
+                                }
+                                val savedTithi = when (recurrence) {
+                                    EventRecurrence.YEARLY_SHRADDHA,
+                                    EventRecurrence.MONTHLY_TITHI -> targetTithi.coerceIn(1, 30)
+                                    EventRecurrence.BIWEEKLY_TITHI -> ((targetTithi - 1).mod(15)) + 1
+                                    else -> 0
                                 }
                                 val entity = EventEntity(
                                     id = existingEvent?.id ?: 0L,
@@ -478,9 +704,10 @@ fun EventEditorDialog(
                                     startBsYear = savedDate.year,
                                     isPersonalHoliday = isPersonalHoliday,
                                     colorKey = selectedColor.key,
-                                    isShraddha = isShraddha,
-                                    shraddhaTithi = if (isShraddha) shraddhaTithi else 0,
-                                    isRepeating = if (isShraddha) true else isRepeating,
+                                    isShraddha = (recurrence == EventRecurrence.YEARLY_SHRADDHA),
+                                    shraddhaTithi = savedTithi,
+                                    isRepeating = recurrence.isRepeating,
+                                    recurrence = recurrence.key,
                                     reminderEnabled = reminderEnabled,
                                     reminderDaysBefore = reminderDaysBefore,
                                     reminderHour = reminderHour,
