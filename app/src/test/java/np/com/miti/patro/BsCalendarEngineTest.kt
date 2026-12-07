@@ -504,7 +504,7 @@ class BsCalendarEngineTest {
 
     @Test
     fun monthlyAndBiweeklyTithiRecurrence_matchLunationsWithoutDuplicates() {
-        // Monthly Purnima (15) across BS 2083 (Adhik Jestha -> 13 Purnimas) and BS 2084 (12 Purnimas)
+        // Monthly Purnima (15) across BS 2083 (12 Purnimas: May 1, 2026..Mar 22, 2027) and BS 2084 (13 Purnimas: Apr 21, 2027..Apr 10, 2028)
         val purnimaVrata = EventEntity(
             id = 12L,
             title = "Purnima Vrata",
@@ -517,9 +517,9 @@ class BsCalendarEngineTest {
             recurrence = EventRecurrence.MONTHLY_TITHI.key
         )
         val purnimas2083 = BsDateConverter.resolveEventOccurrencesInBsYear(purnimaVrata, 2083, MissingDayStrategy.CLAMP_TO_LAST_DAY)
-        assertEquals("BS 2083 (with Adhik Jestha) must have 13 Purnimas", 13, purnimas2083.size)
+        assertEquals("BS 2083 solar year contains 12 Purnimas", 12, purnimas2083.size)
         val purnimas2084 = BsDateConverter.resolveEventOccurrencesInBsYear(purnimaVrata, 2084, MissingDayStrategy.CLAMP_TO_LAST_DAY)
-        assertEquals("BS 2084 must have 12 Purnimas", 12, purnimas2084.size)
+        assertEquals("BS 2084 solar year contains 13 Purnimas", 13, purnimas2084.size)
         // Verify consecutive Purnimas are 28..31 days apart (never duplicated on Vriddhi)
         for (i in 1 until purnimas2084.size) {
             val gap = ChronoUnit.DAYS.between(
